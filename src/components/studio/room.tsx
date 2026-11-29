@@ -158,6 +158,7 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
           id: snapshot.id,
           cohostName: snapshot.cohostName,
           topic: snapshot.topic,
+          voice: snapshot.voice,
           lines: snapshot.lines.map((line) => ({ name: line.name, text: line.text, role: line.role })),
         },
       });
@@ -170,16 +171,20 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
       const line: Line = { id: newId(), name: base.cohostName, text: reply.text, at, role: "cohost" };
       commit({ ...base, lines: [...base.lines, line] });
       lastSpokeRef.current = Date.now();
-      await broadcast({ t: "cohost", id: line.id, name: base.cohostName, text: reply.text, at });
+      void broadcast({ t: "cohost", id: line.id, name: base.cohostName, text: reply.text, at });
       const parts = reply.text
         .split(/(?<=[.!?])\s+/)
         .map((part) => part.trim())
         .filter(Boolean);
       const chunks = parts.length > 0 ? parts : [reply.text];
-      for (const chunk of chunks) {
-        const voice = await cohostSpeak({
-          data: { text: chunk, voice: snapshot.voice },
-        });
+      const rest = reply.lead ? chunks.slice(1) : chunks;
+      const upcoming = rest.map((chunk) => cohostSpeak({ data: { text: chunk, voice: snapshot.voice } }));
+      if (reply.lead) {
+        if (reply.lead.note) setStatus(reply.lead.note);
+        await play(reply.lead.mime, reply.lead.audioBase64);
+      }
+      for (const pending of upcoming) {
+        const voice = await pending;
         if (!voice.ok) {
           setStatus(voice.error);
           break;
@@ -325,7 +330,7 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
         }
       } else if (voiced) {
         silence += dt;
-        if (silence > 450) {
+        if (silence > 280) {
           voiced = false;
           setInterim("");
           if (utterance && utterance.state !== "inactive") utterance.stop();

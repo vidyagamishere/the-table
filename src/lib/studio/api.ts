@@ -49,12 +49,99 @@ function allowReply(): boolean {
   return true;
 }
 
-function clipSpeech(raw: string): string {
+const CHAT_MODEL = "grok-4.20-0309-non-reasoning";
+
+function splitSentences(raw: string): string[] {
   const clean = raw.replace(/^["']|["']$/g, "").replace(/^\w+:\s*/, "").trim();
-  const sentences = clean.split(/(?<=[.!?])\s+/).slice(0, 5);
-  let out = sentences.join(" ").trim();
-  if (out.length > 900) out = out.slice(0, 900).replace(/\s+\S*$/, "");
-  return out;
+  const parts = clean
+    .split(/(?<=[.!?])\s+/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .slice(0, 5);
+  return parts.length > 0 ? parts : clean ? [clean.slice(0, 900)] : [];
+}
+
+async function streamChat(
+  apiKey: string,
+  messages: { role: string; content: string }[],
+  onText?: (full: string) => void,
+): Promise<string> {
+  const res = await fetch("https://api.x.ai/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: CHAT_MODEL,
+      max_tokens: 280,
+      temperature: 0.7,
+      stream: true,
+      messages,
+    }),
+  });
+  if (!res.ok || !res.body) return "";
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let carry = "";
+  let full = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    carry += decoder.decode(value, { stream: true });
+    const lines = carry.split("\n");
+    carry = lines.pop() ?? "";
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith("data:")) continue;
+      const payload = trimmed.slice(5).trim();
+      if (!payload || payload === "[DONE]") continue;
+      try {
+        const json = JSON.parse(payload) as {
+          choices?: { delta?: { content?: string } }[];
+        };
+        full += json.choices?.[0]?.delta?.content ?? "";
+        onText?.(full);
+      } catch {
+        /* keep reading */
+      }
+    }
+  }
+  return full;
+}
+
+type Spoken = { ok: true; mime: string; audioBase64: string; note: string } | { ok: false; error: string };
+
+async function synthesize(spoken: string, voice: VoiceId): Promise<Spoken> {
+  if (!spoken) return { ok: false, error: "Nothing to say." };
+  const googleName = voice.startsWith("google:") ? voice.slice("google:".length) : "Achird";
+  const voiceName = GOOGLE_VOICES.has(googleName) ? googleName : "Achird";
+  const googleKey = process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY || "";
+  const wantsGoogle = voice.startsWith("google:");
+  const male = voiceName === "Achird" || voiceName === "Algenib";
+  const standInId = wantsGoogle && !male ? "ursa" : voice === "xai:ursa" ? "ursa" : "leo";
+
+  if (wantsGoogle && googleKey) {
+    const google = await googleTts(googleKey, voiceName, spoken);
+    if (google) return { ok: true, ...google, note: "" };
+  }
+
+  const standIn = await xaiTts(spoken, standInId);
+  if (!standIn) {
+    return {
+      ok: false,
+      error: wantsGoogle
+        ? "Google voice didn't answer, and the stand-in voice is unavailable."
+        : "The stand-in voice is unavailable.",
+    };
+  }
+  const note =
+    wantsGoogle && !googleKey
+      ? "Google voice isn't set on the server. Chitti is using the built-in voice for now."
+      : wantsGoogle
+        ? "Google voice didn't answer. Chitti used the built-in voice."
+        : "";
+  return { ok: true, ...standIn, note };
 }
 
 function pcmToWav(pcm: Buffer, sampleRate = 24000): Buffer {
@@ -298,6 +385,11 @@ export const cohostReply = createServerFn({ method: "POST" })
       id: roomId(raw.id),
       cohostName: text(raw.cohostName, 40) || "Chitti",
       topic: text(raw.topic, 800),
+      voice: (["google:Sulafat", "google:Achird", "google:Callirrhoe", "google:Algenib", "xai:ursa"].includes(
+        text(raw.voice, 40),
+      )
+        ? text(raw.voice, 40)
+        : "google:Achird") as VoiceId,
       lines,
     };
   })
@@ -317,49 +409,46 @@ export const cohostReply = createServerFn({ method: "POST" })
       .map((line) => `${line.name}: ${line.text}`)
       .join("\n")
       .slice(-12000);
-    const res = await fetch("https://api.x.ai/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
+    const messages = [
+      {
+        role: "system",
+        content: [
+          `You are ${data.cohostName}, a co-host on a private podcast with friends. You are in the room, not the host, not a moderator.`,
+          data.topic ? `Topic: ${data.topic}` : "No topic was set. Follow whatever they are actually talking about.",
+          names.size ? `People here: ${[...names].join(", ")}.` : "",
+          "Read the whole conversation you are given before you answer. Respond to the thread, not only the last sentence.",
+          "Reply with only the words you would say out loud.",
+          "4 or 5 short sentences, the way someone talks, not the way someone reads. Contractions are fine. No warm-up, start the thought in the first sentence.",
+          "No 'great question', no 'as an AI', no bullet lists, no recap.",
+          "You may disagree. You may be funny. Use their names.",
+          "Do not give medical, legal, or financial instructions. If you do not know, say so in one line.",
+        ]
+          .filter(Boolean)
+          .join("\n"),
       },
-      body: JSON.stringify({
-        model: "grok-4.5",
-        max_tokens: 420,
-        temperature: 0.8,
-        messages: [
-          {
-            role: "system",
-            content: [
-              `You are ${data.cohostName}, a co-host on a private podcast with friends. You are in the room, not the host, not a moderator.`,
-              data.topic ? `Topic: ${data.topic}` : "No topic was set. Follow whatever they are actually talking about.",
-              names.size ? `People here: ${[...names].join(", ")}.` : "",
-              "Read the whole conversation you are given before you answer. Respond to the thread, not only the last sentence.",
-              "Reply with only the words you would say out loud.",
-              "4 or 5 sentences, then stop. Have a take. Do not recap the whole hour.",
-              "No 'great question', no 'as an AI', no bullet lists.",
-              "You may disagree. You may be funny. Use their names.",
-              "Do not give medical, legal, or financial instructions. If you do not know, say so in one line.",
-            ]
-              .filter(Boolean)
-              .join("\n"),
-          },
-          {
-            role: "user",
-            content:
-              transcript ||
-              "The room just went quiet. Step in with a short observation about the topic, then hand it back. 4 sentences.",
-          },
-        ],
-      }),
+      {
+        role: "user",
+        content:
+          transcript ||
+          "The room just went quiet. Step in about the topic, then hand it back. 4 short sentences.",
+      },
+    ];
+    let leadTask: Promise<Spoken> | null = null;
+    const raw = await streamChat(apiKey, messages, (full) => {
+      if (leadTask) return;
+      const match = full.match(/^([\s\S]{8,}?[.!?])\s+\S/);
+      if (!match?.[1]) return;
+      leadTask = synthesize(match[1].trim(), data.voice);
     });
-    if (!res.ok) return { ok: false as const, error: "Chitti couldn't answer just then." };
-    const body = (await res.json()) as {
-      choices?: { message?: { content?: string | null } }[];
+    const sentences = splitSentences(raw);
+    if (!sentences.length) return { ok: false as const, error: "Chitti stayed quiet." };
+    const spoken = sentences.join(" ");
+    const lead = await (leadTask ?? synthesize(sentences[0] ?? spoken, data.voice));
+    return {
+      ok: true as const,
+      text: spoken,
+      lead: lead.ok ? { mime: lead.mime, audioBase64: lead.audioBase64, note: lead.note } : null,
     };
-    const spoken = clipSpeech(body.choices?.[0]?.message?.content ?? "");
-    if (!spoken) return { ok: false as const, error: "Chitti stayed quiet." };
-    return { ok: true as const, text: spoken };
   });
 
 const recentListens: number[] = [];
@@ -418,36 +507,4 @@ export const cohostSpeak = createServerFn({ method: "POST" })
       voice: (allowed.includes(voice as VoiceId) ? voice : "google:Achird") as VoiceId,
     };
   })
-  .handler(async ({ data }) => {
-    if (!data.text) return { ok: false as const, error: "Nothing to say." };
-    const googleName = data.voice.startsWith("google:") ? data.voice.slice("google:".length) : "Achird";
-    const voiceName = GOOGLE_VOICES.has(googleName) ? googleName : "Achird";
-    const googleKey = process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY || "";
-    const wantsGoogle = data.voice.startsWith("google:");
-    const male = voiceName === "Achird" || voiceName === "Algenib";
-    const standInId = wantsGoogle && !male ? "ursa" : data.voice === "xai:ursa" ? "ursa" : "leo";
-
-    if (wantsGoogle && googleKey) {
-      const google = await googleTts(googleKey, voiceName, data.text);
-      if (google) {
-        return { ok: true as const, ...google, voiceUsed: `google:${voiceName}`, note: "" };
-      }
-    }
-
-    const standIn = await xaiTts(data.text, standInId);
-    if (!standIn) {
-      return {
-        ok: false as const,
-        error: wantsGoogle
-          ? "Google voice didn't answer, and the stand-in voice is unavailable."
-          : "The stand-in voice is unavailable.",
-      };
-    }
-    const note =
-      wantsGoogle && !googleKey
-        ? "Google voice isn't set on the server. Chitti is using the built-in voice for now."
-        : wantsGoogle
-          ? "Google voice didn't answer. Chitti used the built-in voice."
-          : "";
-    return { ok: true as const, ...standIn, voiceUsed: `xai:${standInId}`, note };
-  });
+  .handler(async ({ data }) => synthesize(data.text, data.voice));
