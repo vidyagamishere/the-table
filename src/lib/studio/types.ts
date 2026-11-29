@@ -6,11 +6,11 @@ export type VoiceId =
   | "xai:ursa";
 
 export const VOICES: { id: VoiceId; label: string; detail: string }[] = [
-  { id: "google:Sulafat", label: "Sulafat", detail: "Google · warm" },
-  { id: "google:Achird", label: "Achird", detail: "Google · friendly" },
-  { id: "google:Callirrhoe", label: "Callirrhoe", detail: "Google · easy-going" },
-  { id: "google:Algenib", label: "Algenib", detail: "Google · gravelly" },
-  { id: "xai:ursa", label: "Ursa", detail: "Built-in stand-in" },
+  { id: "google:Achird", label: "Achird", detail: "Male · matches Chitti" },
+  { id: "google:Algenib", label: "Algenib", detail: "Male · lower" },
+  { id: "google:Sulafat", label: "Sulafat", detail: "Female" },
+  { id: "google:Callirrhoe", label: "Callirrhoe", detail: "Female" },
+  { id: "xai:ursa", label: "Ursa", detail: "Female stand-in" },
 ];
 
 export type Line = {

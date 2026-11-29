@@ -71,8 +71,13 @@ export function isBackchannel(text: string): boolean {
 
 export function isAddressed(text: string, cohostName: string): boolean {
   const name = cohostName.trim();
-  if (name) {
-    const named = new RegExp(`\\b${escapeRegExp(name)}\\b`, "i");
+  const aliases = new Set<string>();
+  if (name) aliases.add(name);
+  if (/^chitt/i.test(name)) {
+    for (const alias of ["chitti", "chitto", "chiti", "chitty", "chito"]) aliases.add(alias);
+  }
+  for (const alias of aliases) {
+    const named = new RegExp(`\\b${escapeRegExp(alias)}\\b`, "i");
     if (named.test(text)) return true;
   }
   return OPINION.test(text);

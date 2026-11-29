@@ -21,7 +21,7 @@ export function GreenRoom() {
   const [hostName, setHostName] = useState("");
   const [cohostName, setCohostName] = useState("Chitti");
   const [chatty, setChatty] = useState(3);
-  const [voice, setVoice] = useState<VoiceId>("google:Sulafat");
+  const [voice, setVoice] = useState<VoiceId>("google:Achird");
   const [past, setPast] = useState<Episode[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);

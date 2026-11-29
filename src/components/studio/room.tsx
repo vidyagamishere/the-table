@@ -130,8 +130,6 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
     await new Promise<void>((resolve) => {
       const done = () => {
         URL.revokeObjectURL(url);
-        speakingRef.current = false;
-        setSpeaking(false);
         resolve();
       };
       el.onended = done;
@@ -151,7 +149,9 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
   async function askRook(snapshot: Episode) {
     if (!hostRef.current || pendingRef.current) return;
     pendingRef.current = true;
-    setStatus("");
+    speakingRef.current = true;
+    setSpeaking(true);
+    setStatus(`${snapshot.cohostName} is coming in…`);
     try {
       const reply = await cohostReply({
         data: {
@@ -165,24 +165,33 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
         setStatus(reply.error);
         return;
       }
-      const voice = await cohostSpeak({
-        data: { text: reply.text, voice: snapshot.voice },
-      });
-      if (!voice.ok) {
-        setStatus(voice.error);
-        return;
-      }
-      if (voice.note) setStatus(voice.note);
       const base = episodeRef.current ?? snapshot;
       const at = Date.now() - base.createdAt;
       const line: Line = { id: newId(), name: base.cohostName, text: reply.text, at, role: "cohost" };
       commit({ ...base, lines: [...base.lines, line] });
       lastSpokeRef.current = Date.now();
       await broadcast({ t: "cohost", id: line.id, name: base.cohostName, text: reply.text, at });
-      await play(voice.mime, voice.audioBase64);
+      const parts = reply.text
+        .split(/(?<=[.!?])\s+/)
+        .map((part) => part.trim())
+        .filter(Boolean);
+      const chunks = parts.length > 0 ? parts : [reply.text];
+      for (const chunk of chunks) {
+        const voice = await cohostSpeak({
+          data: { text: chunk, voice: snapshot.voice },
+        });
+        if (!voice.ok) {
+          setStatus(voice.error);
+          break;
+        }
+        if (voice.note) setStatus(voice.note);
+        await play(voice.mime, voice.audioBase64);
+      }
     } catch {
       setStatus("Chitti dropped out for a second.");
     } finally {
+      speakingRef.current = false;
+      setSpeaking(false);
       pendingRef.current = false;
     }
   }
@@ -316,7 +325,7 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
         }
       } else if (voiced) {
         silence += dt;
-        if (silence > 800) {
+        if (silence > 450) {
           voiced = false;
           setInterim("");
           if (utterance && utterance.state !== "inactive") utterance.stop();
@@ -579,7 +588,7 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
       hostName: joined.room.hostName,
       cohostName: joined.room.cohostName,
       chatty: joined.room.chatty,
-      voice: "google:Sulafat",
+      voice: "google:Achird",
       createdAt: Date.now(),
       lines: [],
       marks: [],

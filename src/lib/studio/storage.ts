@@ -83,5 +83,5 @@ function readSessionList(key: string): string[] {
 
 export function voiceOrDefault(value: string | undefined): VoiceId {
   if (value && isVoiceId(value)) return value;
-  return "google:Sulafat";
+  return "google:Achird";
 }

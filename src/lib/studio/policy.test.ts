@@ -17,8 +17,8 @@ test("backchannel does not wake the co-host", () => {
   assert.equal(decision.reason, "backchannel");
 });
 
-test("the co-host's name gets a reply", () => {
-  const decision = decideSpeech({ ...base, text: "Chitti, what's your take on that?" });
+test("a close pronunciation of the name still gets a reply", () => {
+  const decision = decideSpeech({ ...base, text: "Chitto, jump in" });
   assert.equal(decision.speak, true);
   assert.equal(decision.reason, "addressed");
 });

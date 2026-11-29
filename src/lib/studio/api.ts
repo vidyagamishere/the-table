@@ -414,16 +414,18 @@ export const cohostSpeak = createServerFn({ method: "POST" })
       "xai:ursa",
     ];
     return {
-      text: text(raw.text, 420),
-      voice: (allowed.includes(voice as VoiceId) ? voice : "google:Sulafat") as VoiceId,
+      text: text(raw.text, 700),
+      voice: (allowed.includes(voice as VoiceId) ? voice : "google:Achird") as VoiceId,
     };
   })
   .handler(async ({ data }) => {
     if (!data.text) return { ok: false as const, error: "Nothing to say." };
-    const googleName = data.voice.startsWith("google:") ? data.voice.slice("google:".length) : "Sulafat";
-    const voiceName = GOOGLE_VOICES.has(googleName) ? googleName : "Sulafat";
+    const googleName = data.voice.startsWith("google:") ? data.voice.slice("google:".length) : "Achird";
+    const voiceName = GOOGLE_VOICES.has(googleName) ? googleName : "Achird";
     const googleKey = process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY || "";
     const wantsGoogle = data.voice.startsWith("google:");
+    const male = voiceName === "Achird" || voiceName === "Algenib";
+    const standInId = wantsGoogle && !male ? "ursa" : data.voice === "xai:ursa" ? "ursa" : "leo";
 
     if (wantsGoogle && googleKey) {
       const google = await googleTts(googleKey, voiceName, data.text);
@@ -432,7 +434,7 @@ export const cohostSpeak = createServerFn({ method: "POST" })
       }
     }
 
-    const standIn = await xaiTts(data.text, "ursa");
+    const standIn = await xaiTts(data.text, standInId);
     if (!standIn) {
       return {
         ok: false as const,
@@ -447,5 +449,5 @@ export const cohostSpeak = createServerFn({ method: "POST" })
         : wantsGoogle
           ? "Google voice didn't answer. Chitti used the built-in voice."
           : "";
-    return { ok: true as const, ...standIn, voiceUsed: "xai:ursa", note };
+    return { ok: true as const, ...standIn, voiceUsed: `xai:${standInId}`, note };
   });
