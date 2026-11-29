@@ -554,14 +554,67 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, host]);
 
+  function hangUp() {
+    wantMicRef.current = false;
+    speakingRef.current = false;
+    pendingRef.current = false;
+    recordingRef.current = false;
+    stopHearing();
+    const recorder = recorderRef.current;
+    if (recorder && recorder.state !== "inactive") {
+      try {
+        recorder.stop();
+      } catch {
+        /* already stopped */
+      }
+    }
+    recorderRef.current = null;
+    window.cancelAnimationFrame(drawRef.current);
+    localStreamRef.current?.getTracks().forEach((track) => track.stop());
+    localStreamRef.current = null;
+    try {
+      micNodeRef.current?.disconnect();
+    } catch {
+      /* already disconnected */
+    }
+    micNodeRef.current = null;
+    const graph = graphRef.current;
+    graphRef.current = null;
+    void graph?.ctx.close();
+    const el = audioRef.current;
+    if (el) {
+      el.pause();
+      el.removeAttribute("src");
+    }
+    document.querySelectorAll("[data-livekit-audio]").forEach((node) => node.remove());
+    const room = liveRef.current;
+    liveRef.current = null;
+    if (room) {
+      for (const pub of room.localParticipant.trackPublications.values()) {
+        pub.track?.stop();
+      }
+      void room.disconnect(true);
+    }
+    setMicOn(false);
+    setCamOn(false);
+    setLocalTrack(null);
+    setConnected(false);
+    setSpeaking(false);
+    setRecording(false);
+    setInterim("");
+  }
+
+  const hangUpRef = useRef(hangUp);
+  hangUpRef.current = hangUp;
+
   useEffect(() => {
+    const end = () => hangUpRef.current();
+    window.addEventListener("pagehide", end);
+    window.addEventListener("beforeunload", end);
     return () => {
-      wantMicRef.current = false;
-      stopHearing();
-      recorderRef.current?.stop();
-      window.cancelAnimationFrame(drawRef.current);
-      liveRef.current?.disconnect();
-      localStreamRef.current?.getTracks().forEach((track) => track.stop());
+      window.removeEventListener("pagehide", end);
+      window.removeEventListener("beforeunload", end);
+      end();
     };
   }, []);
 
