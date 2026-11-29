@@ -1,7 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { Room as LiveRoom } from "livekit-client";
-import rookUrl from "@/assets/rook.jpg";
+import chittiUrl from "@/assets/chitti.jpg";
 import { cohostReply, cohostSpeak, joinTable, openTable, transcribeTurn } from "@/lib/studio/api";
 import { saveClip } from "@/lib/studio/clips";
 import { decideSpeech, silenceDelayMs } from "@/lib/studio/policy";
@@ -64,7 +64,8 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const rookImageRef = useRef<HTMLImageElement | null>(null);
+  const chittiImageRef = useRef<HTMLImageElement | null>(null);
+  const chittiVideoRef = useRef<HTMLVideoElement | null>(null);
   const graphRef = useRef<{
     ctx: AudioContext;
     mixDest: MediaStreamAudioDestinationNode;
@@ -180,7 +181,7 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
       await broadcast({ t: "cohost", id: line.id, name: base.cohostName, text: reply.text, at });
       await play(voice.mime, voice.audioBase64);
     } catch {
-      setStatus("Rook dropped out for a second.");
+      setStatus("Chitti dropped out for a second.");
     } finally {
       pendingRef.current = false;
     }
@@ -466,9 +467,9 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
 
   useEffect(() => {
     const image = new Image();
-    image.src = rookUrl;
+    image.src = chittiUrl;
     image.onload = () => {
-      rookImageRef.current = image;
+      chittiImageRef.current = image;
     };
     const tick = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(tick);
@@ -631,8 +632,13 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
       g.fillStyle = "#221c17";
       g.fillRect(48, 48, 760, 428);
     }
-    const portrait = rookImageRef.current;
-    if (portrait) g.drawImage(portrait, 860, 48, 372, 428);
+    const talk = chittiVideoRef.current;
+    const portrait = chittiImageRef.current;
+    if (speakingRef.current && talk && talk.readyState >= 2) {
+      g.drawImage(talk, 860, 48, 372, 428);
+    } else if (portrait) {
+      g.drawImage(portrait, 860, 48, 372, 428);
+    }
     g.fillStyle = "#f6f0e6";
     g.font = "600 40px Georgia, serif";
     g.fillText(ep.title.slice(0, 42), 48, 560);
@@ -793,7 +799,19 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
             </Tile>
           ))}
           <Tile label={episode.cohostName} speaking={speaking}>
-            <img src={rookUrl} alt="" className="h-full w-full object-cover" />
+            {speaking ? (
+              <video
+                ref={chittiVideoRef}
+                src="/chitti.mp4"
+                autoPlay
+                loop
+                muted
+                playsInline
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <img src={chittiUrl} alt="" className="h-full w-full object-cover" />
+            )}
             <span className="absolute bottom-3 left-3 rounded-full bg-surface px-2 py-1 text-xs text-muted">
               Synthetic
             </span>
@@ -864,7 +882,7 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
         ) : null}
         {host ? (
           <Button tone={held ? "ember" : "ghost"} onClick={() => setHeld((value) => !value)}>
-            {held ? "Rook held" : "Hold Rook"}
+            {held ? `${episode.cohostName} held` : `Hold ${episode.cohostName}`}
           </Button>
         ) : null}
         {host ? (

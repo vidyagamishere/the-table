@@ -51,9 +51,9 @@ function allowReply(): boolean {
 
 function clipSpeech(raw: string): string {
   const clean = raw.replace(/^["']|["']$/g, "").replace(/^\w+:\s*/, "").trim();
-  const sentences = clean.split(/(?<=[.!?])\s+/).slice(0, 3);
+  const sentences = clean.split(/(?<=[.!?])\s+/).slice(0, 5);
   let out = sentences.join(" ").trim();
-  if (out.length > 420) out = out.slice(0, 420).replace(/\s+\S*$/, "");
+  if (out.length > 900) out = out.slice(0, 900).replace(/\s+\S*$/, "");
   return out;
 }
 
@@ -205,7 +205,7 @@ export const openTable = createServerFn({ method: "POST" })
       title: text(raw.title, 120) || "Untitled episode",
       topic: text(raw.topic, 800),
       hostName: text(raw.hostName, 40) || "Host",
-      cohostName: text(raw.cohostName, 40) || "Rook",
+      cohostName: text(raw.cohostName, 40) || "Chitti",
       chatty: clampChatty(raw.chatty),
     };
   })
@@ -250,7 +250,7 @@ export const joinTable = createServerFn({ method: "POST" })
           title: "The Table",
           topic: "",
           hostName: "Host",
-          cohostName: "Rook",
+          cohostName: "Chitti",
           chatty: 2,
         };
     if (!livekit) {
@@ -286,24 +286,24 @@ export const cohostReply = createServerFn({ method: "POST" })
     const raw = asRecord(input);
     const linesRaw = Array.isArray(raw.lines) ? raw.lines : [];
     const lines: TranscriptLine[] = [];
-    for (const line of linesRaw.slice(-24)) {
+    for (const line of linesRaw.slice(-80)) {
       if (!line || typeof line !== "object") continue;
       const row = line as Record<string, unknown>;
       const name = text(row.name, 40);
-      const said = text(row.text, 400);
+      const said = text(row.text, 800);
       if (!said) continue;
       lines.push({ name: name || "Someone", text: said, role: row.role === "cohost" ? "cohost" : "human" });
     }
     return {
       id: roomId(raw.id),
-      cohostName: text(raw.cohostName, 40) || "Rook",
+      cohostName: text(raw.cohostName, 40) || "Chitti",
       topic: text(raw.topic, 800),
       lines,
     };
   })
   .handler(async ({ data }) => {
     if (!allowReply()) {
-      return { ok: false as const, error: "Rook is taking a breath. Give it a minute." };
+      return { ok: false as const, error: "Chitti is taking a breath. Give it a minute." };
     }
     const apiKey = process.env.XAI_API_KEY;
     if (!apiKey) return { ok: false as const, error: "The co-host isn't available right now." };
@@ -316,7 +316,7 @@ export const cohostReply = createServerFn({ method: "POST" })
     const transcript = data.lines
       .map((line) => `${line.name}: ${line.text}`)
       .join("\n")
-      .slice(-4000);
+      .slice(-12000);
     const res = await fetch("https://api.x.ai/v1/chat/completions", {
       method: "POST",
       headers: {
@@ -325,7 +325,7 @@ export const cohostReply = createServerFn({ method: "POST" })
       },
       body: JSON.stringify({
         model: "grok-4.5",
-        max_tokens: 180,
+        max_tokens: 420,
         temperature: 0.8,
         messages: [
           {
@@ -334,9 +334,10 @@ export const cohostReply = createServerFn({ method: "POST" })
               `You are ${data.cohostName}, a co-host on a private podcast with friends. You are in the room, not the host, not a moderator.`,
               data.topic ? `Topic: ${data.topic}` : "No topic was set. Follow whatever they are actually talking about.",
               names.size ? `People here: ${[...names].join(", ")}.` : "",
+              "Read the whole conversation you are given before you answer. Respond to the thread, not only the last sentence.",
               "Reply with only the words you would say out loud.",
-              "1 to 3 sentences, then stop. Have a take. Do not summarize what they just said.",
-              "Short words. No 'great question', no 'as an AI', no bullet lists.",
+              "4 or 5 sentences, then stop. Have a take. Do not recap the whole hour.",
+              "No 'great question', no 'as an AI', no bullet lists.",
               "You may disagree. You may be funny. Use their names.",
               "Do not give medical, legal, or financial instructions. If you do not know, say so in one line.",
             ]
@@ -345,17 +346,19 @@ export const cohostReply = createServerFn({ method: "POST" })
           },
           {
             role: "user",
-            content: transcript || "The room just went quiet. Step in with one short observation about the topic, then hand it back.",
+            content:
+              transcript ||
+              "The room just went quiet. Step in with a short observation about the topic, then hand it back. 4 sentences.",
           },
         ],
       }),
     });
-    if (!res.ok) return { ok: false as const, error: "Rook couldn't answer just then." };
+    if (!res.ok) return { ok: false as const, error: "Chitti couldn't answer just then." };
     const body = (await res.json()) as {
       choices?: { message?: { content?: string | null } }[];
     };
     const spoken = clipSpeech(body.choices?.[0]?.message?.content ?? "");
-    if (!spoken) return { ok: false as const, error: "Rook stayed quiet." };
+    if (!spoken) return { ok: false as const, error: "Chitti stayed quiet." };
     return { ok: true as const, text: spoken };
   });
 
@@ -440,9 +443,9 @@ export const cohostSpeak = createServerFn({ method: "POST" })
     }
     const note =
       wantsGoogle && !googleKey
-        ? "Add a Google key for Gemini. Rook is using the built-in voice for now."
+        ? "Google voice isn't set on the server. Chitti is using the built-in voice for now."
         : wantsGoogle
-          ? "Google voice didn't answer. Rook used the built-in voice."
+          ? "Google voice didn't answer. Chitti used the built-in voice."
           : "";
     return { ok: true as const, ...standIn, voiceUsed: "xai:ursa", note };
   });

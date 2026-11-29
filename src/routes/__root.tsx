@@ -13,7 +13,7 @@ export const Route = createRootRoute({
       { title: APP_NAME },
       {
         name: "description",
-        content: "A private podcast room for you, your friends, and a co-host named Rook.",
+        content: "A private podcast room for you, your friends, and a co-host named Chitti.",
       },
       { name: "theme-color", content: "#14110e" },
     ],

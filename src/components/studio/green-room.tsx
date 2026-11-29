@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
-import rookUrl from "@/assets/rook.jpg";
+import chittiUrl from "@/assets/chitti.jpg";
 import { openTable } from "@/lib/studio/api";
 import { listEpisodes, rememberHost, saveEpisode } from "@/lib/studio/storage";
 import { VOICES, type Episode, type VoiceId } from "@/lib/studio/types";
@@ -19,7 +19,7 @@ export function GreenRoom() {
   const [title, setTitle] = useState("Pilot");
   const [topic, setTopic] = useState("");
   const [hostName, setHostName] = useState("");
-  const [cohostName, setCohostName] = useState("Rook");
+  const [cohostName, setCohostName] = useState("Chitti");
   const [chatty, setChatty] = useState(3);
   const [voice, setVoice] = useState<VoiceId>("google:Sulafat");
   const [past, setPast] = useState<Episode[]>([]);
@@ -33,7 +33,7 @@ export function GreenRoom() {
   async function open(event: FormEvent) {
     event.preventDefault();
     if (!hostName.trim() || !topic.trim()) {
-      setError("Add your name and a topic so Rook knows what the hour is about.");
+      setError("Add your name and a topic so Chitti knows what the hour is about.");
       return;
     }
     setBusy(true);
@@ -43,7 +43,7 @@ export function GreenRoom() {
       title: title.trim() || "Untitled episode",
       topic: topic.trim(),
       hostName: hostName.trim(),
-      cohostName: cohostName.trim() || "Rook",
+      cohostName: cohostName.trim() || "Chitti",
       chatty,
       voice,
       createdAt: Date.now(),
@@ -84,15 +84,15 @@ export function GreenRoom() {
       <div className="mt-10 grid items-start gap-8 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
         <section>
           <img
-            src={rookUrl}
-            alt="Rook, illustrated co-host"
+            src={chittiUrl}
+            alt="Chitti, illustrated co-host"
             className="h-36 w-36 rounded-card object-cover"
           />
           <h1 className="mt-6 max-w-xl font-display text-5xl leading-tight text-fg">
-            Sit down. Leave the last chair for Rook.
+            Sit down. Leave the last chair for Chitti.
           </h1>
           <p className="mt-4 max-w-lg text-lg text-muted">
-            You and your friends on camera. Rook listens, then takes a side when pulled in. Tap Mic and
+            You and your friends on camera. Chitti listens to the talk, then takes a side. Tap Mic and
             Camera in the room and allow them in the browser. The voice and the room come from the server.
             Nothing here is a real person.
           </p>
@@ -102,7 +102,7 @@ export function GreenRoom() {
           <Field label="Episode title">
             <input className={controlClass} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} />
           </Field>
-          <Field label="Topic" hint="Two or three sentences. Rook stays inside this unless you wander off.">
+          <Field label="Topic" hint="Two or three sentences. Chitti stays inside this unless you wander off.">
             <textarea
               className={`${controlClass} min-h-28 resize-y`}
               value={topic}
