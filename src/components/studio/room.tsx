@@ -77,6 +77,8 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
   const recordingRef = useRef(false);
   const wantMicRef = useRef(false);
   const hearRecRef = useRef<MediaRecorder | null>(null);
+  const stopTalkRef = useRef<(() => void) | null>(null);
+  const talkGenRef = useRef(0);
   const hearFrameRef = useRef(0);
   const hearCtxRef = useRef<AudioContext | null>(null);
   const hearGenRef = useRef(0);
@@ -128,9 +130,17 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
     speakingRef.current = true;
     setSpeaking(true);
     await new Promise<void>((resolve) => {
+      let settled = false;
       const done = () => {
+        if (settled) return;
+        settled = true;
+        stopTalkRef.current = null;
         URL.revokeObjectURL(url);
         resolve();
+      };
+      stopTalkRef.current = () => {
+        el.pause();
+        done();
       };
       el.onended = done;
       el.onerror = done;
@@ -146,12 +156,34 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
     await room.localParticipant.publishData(bytes, { reliable: true });
   }
 
+  function cutChitti() {
+    talkGenRef.current += 1;
+    pendingRef.current = false;
+    speakingRef.current = false;
+    setSpeaking(false);
+    stopTalkRef.current?.();
+    chittiVideoRef.current?.pause();
+  }
+
+  function setChittiOff(off: boolean) {
+    heldRef.current = off;
+    setHeld(off);
+    if (!off) {
+      setStatus(`${episodeRef.current?.cohostName ?? "Chitti"} can come back in.`);
+      return;
+    }
+    cutChitti();
+    setStatus(`${episodeRef.current?.cohostName ?? "Chitti"} is off. Mic and camera stay on.`);
+  }
+
   async function askRook(snapshot: Episode) {
-    if (!hostRef.current || pendingRef.current) return;
+    if (!hostRef.current || pendingRef.current || heldRef.current) return;
+    const generation = talkGenRef.current;
     pendingRef.current = true;
     speakingRef.current = true;
     setSpeaking(true);
     setStatus(`${snapshot.cohostName} is coming in…`);
+    const stopped = () => talkGenRef.current !== generation || heldRef.current;
     try {
       const reply = await cohostReply({
         data: {
@@ -162,6 +194,7 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
           lines: snapshot.lines.map((line) => ({ name: line.name, text: line.text, role: line.role })),
         },
       });
+      if (stopped()) return;
       if (!reply.ok) {
         setStatus(reply.error);
         return;
@@ -179,12 +212,14 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
       const chunks = parts.length > 0 ? parts : [reply.text];
       const rest = reply.lead ? chunks.slice(1) : chunks;
       const upcoming = rest.map((chunk) => cohostSpeak({ data: { text: chunk, voice: snapshot.voice } }));
-      if (reply.lead) {
+      if (reply.lead && !stopped()) {
         if (reply.lead.note) setStatus(reply.lead.note);
         await play(reply.lead.mime, reply.lead.audioBase64);
       }
       for (const pending of upcoming) {
+        if (stopped()) return;
         const voice = await pending;
+        if (stopped()) return;
         if (!voice.ok) {
           setStatus(voice.error);
           break;
@@ -193,11 +228,13 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
         await play(voice.mime, voice.audioBase64);
       }
     } catch {
-      setStatus("Chitti dropped out for a second.");
+      if (!stopped()) setStatus("Chitti dropped out for a second.");
     } finally {
-      speakingRef.current = false;
-      setSpeaking(false);
-      pendingRef.current = false;
+      if (talkGenRef.current === generation) {
+        speakingRef.current = false;
+        setSpeaking(false);
+        pendingRef.current = false;
+      }
     }
   }
 
@@ -559,6 +596,8 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
     speakingRef.current = false;
     pendingRef.current = false;
     recordingRef.current = false;
+    talkGenRef.current += 1;
+    stopTalkRef.current?.();
     stopHearing();
     const recorder = recorderRef.current;
     if (recorder && recorder.state !== "inactive") {
@@ -939,6 +978,10 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
           <Button
             tone="ghost"
             onClick={() => {
+              if (heldRef.current) {
+                setStatus(`Turn ${episode.cohostName} on first.`);
+                return;
+              }
               setHeld(false);
               const ep = episodeRef.current;
               if (ep) void askRook(ep);
@@ -948,8 +991,8 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
           </Button>
         ) : null}
         {host ? (
-          <Button tone={held ? "ember" : "ghost"} onClick={() => setHeld((value) => !value)}>
-            {held ? `${episode.cohostName} held` : `Hold ${episode.cohostName}`}
+          <Button tone={held ? "ember" : "ghost"} onClick={() => setChittiOff(!held)}>
+            {held ? `Wake ${episode.cohostName}` : `Turn ${episode.cohostName} off`}
           </Button>
         ) : null}
         {host ? (
