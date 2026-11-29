@@ -2,8 +2,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
 import rookUrl from "@/assets/rook.jpg";
 import { openTable } from "@/lib/studio/api";
-import { listEpisodes, rememberHost, saveEpisode, saveKeys } from "@/lib/studio/storage";
-import { EMPTY_KEYS, VOICES, type Episode, type SessionKeys, type VoiceId } from "@/lib/studio/types";
+import { listEpisodes, rememberHost, saveEpisode } from "@/lib/studio/storage";
+import { VOICES, type Episode, type VoiceId } from "@/lib/studio/types";
 import { Button, Field, controlClass } from "./bits";
 
 const CHATTY = [
@@ -22,7 +22,6 @@ export function GreenRoom() {
   const [cohostName, setCohostName] = useState("Rook");
   const [chatty, setChatty] = useState(3);
   const [voice, setVoice] = useState<VoiceId>("google:Sulafat");
-  const [keys, setKeys] = useState<SessionKeys>(EMPTY_KEYS);
   const [past, setPast] = useState<Episode[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -52,7 +51,6 @@ export function GreenRoom() {
       marks: [],
     };
     saveEpisode(episode);
-    saveKeys(keys);
     rememberHost(episode.id);
     try {
       await openTable({
@@ -63,9 +61,6 @@ export function GreenRoom() {
           hostName: episode.hostName,
           cohostName: episode.cohostName,
           chatty: episode.chatty,
-          livekitUrl: keys.livekitUrl.trim(),
-          livekitKey: keys.livekitKey.trim(),
-          livekitSecret: keys.livekitSecret.trim(),
         },
       });
       await navigate({
@@ -97,9 +92,9 @@ export function GreenRoom() {
             Sit down. Leave the last chair for Rook.
           </h1>
           <p className="mt-4 max-w-lg text-lg text-muted">
-            You and your friends on camera. Rook listens, then takes a side when pulled in. Camera and mic
-            only work in the app’s own browser tab — the chat preview blocks them. The voice is Google
-            Gemini once a Google key is added. Nothing here is a real person.
+            You and your friends on camera. Rook listens, then takes a side when pulled in. Tap Mic and
+            Camera in the room and allow them in the browser. The voice and the room come from the server.
+            Nothing here is a real person.
           </p>
         </section>
 
@@ -148,47 +143,6 @@ export function GreenRoom() {
               ))}
             </select>
           </Field>
-
-          <details className="rounded-2xl border border-line bg-bg px-3 py-2">
-            <summary className="min-h-11 cursor-pointer py-2 text-sm font-medium">LiveKit and Google key</summary>
-            <div className="flex flex-col gap-3 pb-3">
-              <p className="text-sm text-muted">
-                Paste a LiveKit Cloud URL, key, and secret so friends can join the same room. The Google
-                key turns on Gemini voices. Keys stay in this browser session and are not written into the
-                show.
-              </p>
-              <input
-                className={controlClass}
-                placeholder="wss://your-project.livekit.cloud"
-                value={keys.livekitUrl}
-                autoComplete="off"
-                onChange={(e) => setKeys({ ...keys, livekitUrl: e.target.value })}
-              />
-              <input
-                className={controlClass}
-                placeholder="LiveKit API key"
-                value={keys.livekitKey}
-                autoComplete="off"
-                onChange={(e) => setKeys({ ...keys, livekitKey: e.target.value })}
-              />
-              <input
-                className={controlClass}
-                placeholder="LiveKit API secret"
-                type="password"
-                value={keys.livekitSecret}
-                autoComplete="off"
-                onChange={(e) => setKeys({ ...keys, livekitSecret: e.target.value })}
-              />
-              <input
-                className={controlClass}
-                placeholder="Google API key"
-                type="password"
-                value={keys.googleKey}
-                autoComplete="off"
-                onChange={(e) => setKeys({ ...keys, googleKey: e.target.value })}
-              />
-            </div>
-          </details>
 
           {error ? <p className="text-sm text-ember">{error}</p> : null}
           <Button tone="ember" type="submit" disabled={busy} className="w-full">

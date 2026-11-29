@@ -207,9 +207,6 @@ export const openTable = createServerFn({ method: "POST" })
       hostName: text(raw.hostName, 40) || "Host",
       cohostName: text(raw.cohostName, 40) || "Rook",
       chatty: clampChatty(raw.chatty),
-      livekitUrl: text(raw.livekitUrl, 200),
-      livekitKey: text(raw.livekitKey, 200),
-      livekitSecret: text(raw.livekitSecret, 200),
     };
   })
   .handler(async ({ data }) => {
@@ -222,15 +219,7 @@ export const openTable = createServerFn({ method: "POST" })
       chatty: data.chatty,
     };
     const env = envLivekit();
-    if (data.livekitUrl && data.livekitKey && data.livekitSecret) {
-      room.livekit = {
-        url: data.livekitUrl,
-        apiKey: data.livekitKey,
-        apiSecret: data.livekitSecret,
-      };
-    } else if (env) {
-      room.livekit = env;
-    }
+    if (env) room.livekit = env;
     rooms.set(data.id, room);
     return { ok: true as const, livekit: Boolean(room.livekit) };
   });
@@ -424,14 +413,13 @@ export const cohostSpeak = createServerFn({ method: "POST" })
     return {
       text: text(raw.text, 420),
       voice: (allowed.includes(voice as VoiceId) ? voice : "google:Sulafat") as VoiceId,
-      googleKey: text(raw.googleKey, 200),
     };
   })
   .handler(async ({ data }) => {
     if (!data.text) return { ok: false as const, error: "Nothing to say." };
     const googleName = data.voice.startsWith("google:") ? data.voice.slice("google:".length) : "Sulafat";
     const voiceName = GOOGLE_VOICES.has(googleName) ? googleName : "Sulafat";
-    const googleKey = data.googleKey || process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY || "";
+    const googleKey = process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY || "";
     const wantsGoogle = data.voice.startsWith("google:");
 
     if (wantsGoogle && googleKey) {

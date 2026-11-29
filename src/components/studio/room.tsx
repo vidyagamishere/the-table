@@ -5,7 +5,7 @@ import rookUrl from "@/assets/rook.jpg";
 import { cohostReply, cohostSpeak, joinTable, openTable, transcribeTurn } from "@/lib/studio/api";
 import { saveClip } from "@/lib/studio/clips";
 import { decideSpeech, silenceDelayMs } from "@/lib/studio/policy";
-import { isHostRoom, loadEpisode, loadKeys, saveEpisode } from "@/lib/studio/storage";
+import { isHostRoom, loadEpisode, saveEpisode } from "@/lib/studio/storage";
 import type { Episode, Line } from "@/lib/studio/types";
 import { Button, controlClass } from "./bits";
 
@@ -165,7 +165,7 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
         return;
       }
       const voice = await cohostSpeak({
-        data: { text: reply.text, voice: snapshot.voice, googleKey: loadKeys().googleKey },
+        data: { text: reply.text, voice: snapshot.voice },
       });
       if (!voice.ok) {
         setStatus(voice.error);
@@ -268,9 +268,10 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
     analyser.fftSize = 512;
     source.connect(analyser);
     const data = new Uint8Array(analyser.fftSize);
-    const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
-      ? "audio/webm;codecs=opus"
-      : "audio/webm";
+    const mime =
+      ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find((type) =>
+        MediaRecorder.isTypeSupported(type),
+      ) ?? "";
     let utterance: MediaRecorder | null = null;
     const chunks: Blob[] = [];
     let voiced = false;
@@ -294,7 +295,13 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
         if (!voiced) {
           voiced = true;
           chunks.length = 0;
-          utterance = new MediaRecorder(stream, { mimeType: mime });
+          try {
+            utterance = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+          } catch {
+            voiced = false;
+            setInterim("");
+            return;
+          }
           hearRecRef.current = utterance;
           utterance.ondataavailable = (event) => {
             if (event.data.size) chunks.push(event.data);
@@ -336,6 +343,27 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
     if (video) await room.localParticipant.publishTrack(video, { source: Track.Source.Camera });
   }
 
+  async function captureDevices(audio: boolean, video: boolean): Promise<MediaStream> {
+    const attempts: MediaStreamConstraints[] = [
+      {
+        audio: audio ? { echoCancellation: true, noiseSuppression: true } : false,
+        video: video ? { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } } : false,
+      },
+      { audio, video },
+    ];
+    let last: unknown;
+    for (const constraints of attempts) {
+      try {
+        return await navigator.mediaDevices.getUserMedia(constraints);
+      } catch (err) {
+        last = err;
+        const name = err instanceof DOMException ? err.name : "";
+        if (name === "NotAllowedError" || name === "SecurityError" || name === "NotFoundError") throw err;
+      }
+    }
+    throw last instanceof Error ? last : new Error("Couldn't open the camera or mic.");
+  }
+
   async function openDevices(audio: boolean, video: boolean) {
     if (!audio && !video) {
       stopHearing();
@@ -354,22 +382,28 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
       }
       return;
     }
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: audio ? { echoCancellation: true, noiseSuppression: true } : false,
-      video: video ? { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } } : false,
-    });
+    const stream = await captureDevices(audio, video);
     localStreamRef.current?.getTracks().forEach((track) => track.stop());
     localStreamRef.current = stream;
     setLocalTrack(stream.getVideoTracks()[0] ?? null);
     const mic = stream.getAudioTracks()[0];
     if (mic) {
-      await ensureGraph();
-      attachMic(mic);
+      try {
+        await ensureGraph();
+        attachMic(mic);
+      } catch {
+        /* The recording mix can wait. The mic itself is already open. */
+      }
       startHearing(stream);
     } else {
       stopHearing();
     }
-    await publishDevices(stream);
+    try {
+      await publishDevices(stream);
+    } catch {
+      setStatus("Camera and mic are on here. The room didn't take the tracks.");
+    }
+    void liveRef.current?.startAudio();
   }
 
   async function connectLive(url: string, token: string) {
@@ -377,13 +411,22 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
     const room = new LiveKitRoom({ adaptiveStream: true, dynacast: true });
     liveRef.current = room;
     room.on(RoomEvent.TrackSubscribed, (track, _pub, participant) => {
+      if (track.kind === "audio") {
+        const el = track.attach();
+        el.autoplay = true;
+        el.dataset.livekitAudio = participant.identity;
+        document.body.appendChild(el);
+        void room.startAudio();
+        return;
+      }
       if (track.kind !== "video") return;
       setRemotes((prev) => [
         ...prev.filter((tile) => tile.id !== participant.identity),
         { id: participant.identity, name: participant.name || "Guest", track: track.mediaStreamTrack },
       ]);
     });
-    room.on(RoomEvent.TrackUnsubscribed, (_track, _pub, participant) => {
+    room.on(RoomEvent.TrackUnsubscribed, (track, _pub, participant) => {
+      track.detach().forEach((el) => el.remove());
       setRemotes((prev) => prev.filter((tile) => tile.id !== participant.identity));
     });
     room.on(RoomEvent.ParticipantDisconnected, (participant) => {
@@ -409,9 +452,16 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
         /* ignore malformed packets */
       }
     });
-    await room.connect(url, token);
-    setConnected(true);
-    setStatus("Tap Camera and Mic. If the browser never asks, open this page in its own tab.");
+    try {
+      await room.connect(url, token);
+      setConnected(true);
+      setStatus("Tap Mic, then Camera. Allow both when the browser asks.");
+    } catch {
+      liveRef.current = null;
+      room.disconnect();
+      setConnected(false);
+      setStatus("The LiveKit room didn't connect. Mic and camera still work on this page.");
+    }
   }
 
   useEffect(() => {
@@ -438,7 +488,6 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
     setMyName(saved.hostName);
     let cancel = false;
     void (async () => {
-      const keys = loadKeys();
       try {
         await openTable({
           data: {
@@ -448,9 +497,6 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
             hostName: saved.hostName,
             cohostName: saved.cohostName,
             chatty: saved.chatty,
-            livekitUrl: keys.livekitUrl.trim(),
-            livekitKey: keys.livekitKey.trim(),
-            livekitSecret: keys.livekitSecret.trim(),
           },
         });
         const joined = await joinTable({ data: { id: saved.id, name: saved.hostName } });
@@ -459,7 +505,7 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
         if (joined.ok && joined.livekit) {
           await connectLive(joined.url, joined.token);
         } else {
-          setStatus("Tap Camera and Mic. Inside the chat preview they stay blocked — open the published page in its own tab.");
+          setStatus("Tap Mic, then Camera, and allow them when the browser asks.");
         }
       } catch {
         if (!cancel) {
@@ -521,7 +567,7 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
       return;
     }
     if (!joined.livekit) {
-      setStatus("This invite only connects once the host adds a LiveKit room.");
+      setStatus("LiveKit isn't configured on the server, so friends can't join this invite yet.");
       setPhase("blocked");
       return;
     }
@@ -723,7 +769,18 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
         <section className="grid gap-3 sm:grid-cols-2">
           <Tile label={myName || episode.hostName}>
             {localTrack ? (
-              <video ref={localVideoRef} autoPlay playsInline muted className="h-full w-full object-cover" />
+              <video
+                ref={(node) => {
+                  localVideoRef.current = node;
+                  if (!node || !localTrack) return;
+                  node.srcObject = new MediaStream([localTrack]);
+                  void node.play().catch(() => undefined);
+                }}
+                autoPlay
+                playsInline
+                muted
+                className="h-full w-full object-cover"
+              />
             ) : (
               <button type="button" onClick={() => void toggleCam()} className="text-sm text-muted">
                 Turn the camera on
@@ -860,5 +917,5 @@ function RemoteVideo({ track }: { track: MediaStreamTrack }) {
       el.srcObject = null;
     };
   }, [track]);
-  return <video ref={ref} autoPlay playsInline className="h-full w-full object-cover" />;
+  return <video ref={ref} autoPlay playsInline muted className="h-full w-full object-cover" />;
 }
