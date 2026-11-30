@@ -830,11 +830,7 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
 
   function endShow() {
     const ep = episodeRef.current;
-    if (recordingRef.current) {
-      recordingRef.current = false;
-      recorderRef.current?.stop();
-    }
-    liveRef.current?.disconnect();
+    hangUp();
     if (ep && hostRef.current) {
       const done = { ...ep, endedAt: Date.now() };
       saveEpisode(done);
@@ -1034,7 +1030,7 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
           Copy invite
         </Button>
         <Button tone="quiet" onClick={endShow}>
-          {host ? "End" : "Leave"}
+          {host ? "Disconnect" : "Leave"}
         </Button>
       </div>
     </main>
