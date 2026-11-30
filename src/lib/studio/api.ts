@@ -75,7 +75,7 @@ async function streamChat(
     body: JSON.stringify({
       model: CHAT_MODEL,
       max_tokens: 280,
-      temperature: 0.7,
+      temperature: 0.4,
       stream: true,
       messages,
     }),
@@ -384,6 +384,7 @@ export const cohostReply = createServerFn({ method: "POST" })
     return {
       id: roomId(raw.id),
       cohostName: text(raw.cohostName, 40) || "Chitti",
+      hostName: text(raw.hostName, 40),
       topic: text(raw.topic, 800),
       voice: (["google:Sulafat", "google:Achird", "google:Callirrhoe", "google:Algenib", "xai:ursa"].includes(
         text(raw.voice, 40),
@@ -400,28 +401,42 @@ export const cohostReply = createServerFn({ method: "POST" })
     const apiKey = process.env.XAI_API_KEY;
     if (!apiKey) return { ok: false as const, error: "The co-host isn't available right now." };
     const room = rooms.get(data.id);
-    const names = new Set<string>();
-    if (room?.hostName) names.add(room.hostName);
+    const people = new Set<string>();
+    if (data.hostName) people.add(data.hostName);
+    if (room?.hostName) people.add(room.hostName);
     for (const line of data.lines) {
-      if (line.role === "human") names.add(line.name);
+      if (line.role === "human" && line.name && line.name !== "Someone") people.add(line.name);
     }
-    const transcript = data.lines
-      .map((line) => `${line.name}: ${line.text}`)
+    people.delete(data.cohostName);
+    const humanLines = data.lines.filter((line) => line.role === "human");
+    const lastSelf = [...data.lines].reverse().find((line) => line.role === "cohost");
+    const transcript = [
+      ...humanLines.map((line) => `${line.name}: ${line.text}`),
+      lastSelf
+        ? `(Your previous line may be wrong. Do not repeat a name or a story from it unless a human said it.) ${lastSelf.text}`
+        : "",
+    ]
+      .filter(Boolean)
       .join("\n")
       .slice(-12000);
     const messages = [
       {
         role: "system",
         content: [
-          `You are ${data.cohostName}, a co-host on a private podcast with friends. You are in the room, not the host, not a moderator.`,
-          data.topic ? `Topic: ${data.topic}` : "No topic was set. Follow whatever they are actually talking about.",
-          names.size ? `People here: ${[...names].join(", ")}.` : "",
-          "Read the whole conversation you are given before you answer. Respond to the thread, not only the last sentence.",
-          "Reply with only the words you would say out loud.",
-          "4 or 5 short sentences, the way someone talks, not the way someone reads. Contractions are fine. No warm-up, start the thought in the first sentence.",
-          "No 'great question', no 'as an AI', no bullet lists, no recap.",
-          "You may disagree. You may be funny. Use their names.",
-          "Do not give medical, legal, or financial instructions. If you do not know, say so in one line.",
+          `You are ${data.cohostName}, a co-host sitting with friends. You only know what the humans actually said.`,
+          data.topic
+            ? `Topic: ${data.topic}. Stay on this. If they drift, follow only what a human just said, not a new scene.`
+            : "No topic was set. Follow only what the humans are actually saying.",
+          people.size
+            ? `People in the room: ${[...people].join(", ")}. These are the only names you may use.`
+            : "You do not know anyone's name. Say you. Do not invent a name.",
+          "Never say a name that is not in that list and not spoken by a human in the transcript.",
+          "Do not invent people, memories, or things that happened to you or them. No bar story, no elevator, no stranger, no shared past.",
+          "Do not continue a story from your own earlier line. Human lines are what happened. Your earlier line is not a fact.",
+          "React to the idea they raised. You may disagree. You may be funny about that idea. Then hand it back to someone who is actually here.",
+          "4 or 5 short spoken sentences. No warm-up, no recap, no 'as an AI', no lists.",
+          "Do not invent a sexual, violent, or shocking scene.",
+          "Do not give medical, legal, or financial instructions.",
         ]
           .filter(Boolean)
           .join("\n"),
@@ -430,7 +445,7 @@ export const cohostReply = createServerFn({ method: "POST" })
         role: "user",
         content:
           transcript ||
-          "The room just went quiet. Step in about the topic, then hand it back. 4 short sentences.",
+          "The room just went quiet. Say one observation about the topic, using no names you were not given, then stop.",
       },
     ];
     let leadTask: Promise<Spoken> | null = null;

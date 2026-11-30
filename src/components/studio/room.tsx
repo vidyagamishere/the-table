@@ -197,6 +197,7 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
         data: {
           id: snapshot.id,
           cohostName: snapshot.cohostName,
+          hostName: snapshot.hostName,
           topic: snapshot.topic,
           voice: snapshot.voice,
           lines: snapshot.lines.map((line) => ({ name: line.name, text: line.text, role: line.role })),
