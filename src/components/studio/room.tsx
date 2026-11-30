@@ -30,6 +30,15 @@ function clock(ms: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
 
+function Clock({ startedAt }: { startedAt: number }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const tick = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(tick);
+  }, []);
+  return <p className="font-display text-3xl tabular-nums">{clock(now - startedAt)}</p>;
+}
+
 function newId(): string {
   return crypto.randomUUID();
 }
@@ -52,7 +61,6 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
   const [connected, setConnected] = useState(false);
   const [localTrack, setLocalTrack] = useState<MediaStreamTrack | null>(null);
   const [remotes, setRemotes] = useState<RemoteTile[]>([]);
-  const [now, setNow] = useState(Date.now());
 
   const episodeRef = useRef<Episode | null>(null);
   const hostRef = useRef(host);
@@ -522,8 +530,6 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
     image.onload = () => {
       chittiImageRef.current = image;
     };
-    const tick = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(tick);
   }, []);
 
   useEffect(() => {
@@ -658,9 +664,26 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
   }, []);
 
   useEffect(() => {
+    const video = chittiVideoRef.current;
+    if (!video) return;
+    if (speaking) {
+      void video.play().catch(() => undefined);
+      return;
+    }
+    video.pause();
+  }, [speaking]);
+
+  useEffect(() => {
     const el = localVideoRef.current;
     if (!el) return;
-    el.srcObject = localTrack ? new MediaStream([localTrack]) : null;
+    if (!localTrack) {
+      el.srcObject = null;
+      return;
+    }
+    const current = el.srcObject instanceof MediaStream ? el.srcObject.getVideoTracks()[0] : null;
+    if (current === localTrack) return;
+    el.srcObject = new MediaStream([localTrack]);
+    void el.play().catch(() => undefined);
   }, [localTrack, phase]);
 
   async function sitDown(event: FormEvent) {
@@ -862,10 +885,9 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
   }
 
   if (!episode) return null;
-  const elapsed = now - episode.createdAt;
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-6xl flex-col gap-4 px-4 py-4 sm:px-6">
+    <main className="mx-auto flex min-h-dvh w-full max-w-6xl flex-col gap-4 px-4 py-4 sm:px-6">
       <audio ref={audioRef} className="hidden" />
       <canvas ref={canvasRef} width={1280} height={720} className="pointer-events-none absolute h-px w-px opacity-0" />
       <header className="flex flex-wrap items-end justify-between gap-3">
@@ -874,7 +896,7 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
           <h1 className="font-display text-3xl">{episode.title}</h1>
           <p className="max-w-xl text-sm text-muted">{episode.topic}</p>
         </div>
-        <p className="font-display text-3xl tabular-nums">{clock(elapsed)}</p>
+        <Clock startedAt={episode.createdAt} />
       </header>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(16rem,0.7fr)]">
@@ -882,12 +904,7 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
           <Tile label={myName || episode.hostName}>
             {localTrack ? (
               <video
-                ref={(node) => {
-                  localVideoRef.current = node;
-                  if (!node || !localTrack) return;
-                  node.srcObject = new MediaStream([localTrack]);
-                  void node.play().catch(() => undefined);
-                }}
+                ref={localVideoRef}
                 autoPlay
                 playsInline
                 muted
@@ -905,19 +922,20 @@ export function Room({ roomId, initialSeat }: { roomId: string; initialSeat: "ho
             </Tile>
           ))}
           <Tile label={episode.cohostName} speaking={speaking}>
-            {speaking ? (
-              <video
-                ref={chittiVideoRef}
-                src="/chitti.mp4"
-                autoPlay
-                loop
-                muted
-                playsInline
-                className="h-full w-full object-cover"
-              />
-            ) : (
-              <img src={chittiUrl} alt="" className="h-full w-full object-cover" />
-            )}
+            <img
+              src={chittiUrl}
+              alt=""
+              className={`absolute inset-0 h-full w-full object-cover ${speaking ? "opacity-0" : "opacity-100"}`}
+            />
+            <video
+              ref={chittiVideoRef}
+              src="/chitti.mp4"
+              loop
+              muted
+              playsInline
+              preload="auto"
+              className={`absolute inset-0 h-full w-full object-cover ${speaking ? "opacity-100" : "opacity-0"}`}
+            />
             <span className="absolute bottom-3 left-3 rounded-full bg-surface px-2 py-1 text-xs text-muted">
               Synthetic
             </span>
